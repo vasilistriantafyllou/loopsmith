@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loopsmith: screen recordings to GIFs on the Mac</title>
+<meta name="description" content="A free Mac app that records part of your screen, lets you edit it frame by frame, and exports a small GIF or MP4.">
+<meta property="og:title" content="Loopsmith">
+<meta property="og:description" content="Record part of your screen, edit it frame by frame, export a small GIF.">
+<meta property="og:image" content="https://vasilistriantafyllou.github.io/loopsmith/screenshot.jpg">
+<link rel="icon" href="favicon.png">
+<style>
+:root { color-scheme: light dark; --bg: #eef1ec; --ink: #1d2a2b; --soft: #536365; --line: #c9d2cd; --panel: #fbfcfa; --ember: #c8401f; --onember: #fff; --ring: #e9a400; }
+@media (prefers-color-scheme: dark) { :root { --bg: #162021; --ink: #e8eeea; --soft: #a2b1b0; --line: #33484a; --panel: #1e2b2c; --ember: #ff7d55; --onember: #1b0d07; --ring: #ffc93d; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main, footer { max-width: 1080px; margin: auto; padding: 0 24px; }
+a { color: var(--ember); }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+h1, h2 { line-height: 1.1; letter-spacing: -.025em; text-wrap: balance; }
+h1 { font-size: clamp(2.4rem, 5.4vw, 4rem); margin: 0 0 18px; font-weight: 750; }
+h2 { font-size: 1.9rem; margin: 0 0 20px; }
+h3 { margin: 0 0 4px; font-size: 1.05rem; }
+p { margin: 0 0 16px; max-width: 62ch; }
+.name { display: flex; align-items: center; gap: 10px; font-weight: 650; padding: 24px 0; }
+.name img { width: 40px; height: 40px; }
+.name a { margin-left: auto; font-weight: 500; }
+.hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 40px 0 80px; }
+.lead { font-size: 1.2rem; color: var(--soft); }
+.button { display: inline-block; background: var(--ember); color: var(--onember); padding: 13px 22px; border-radius: 10px; font-weight: 650; text-decoration: none; }
+.button:hover { filter: brightness(1.08); }
+.fine { font-size: .92rem; color: var(--soft); margin-top: 12px; }
+/* The demo: a marked region, a pointer and the click ring */
+.demo { position: relative; aspect-ratio: 4/3; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.region { position: absolute; inset: 14% 12% 24%; border: 3px solid var(--ember); }
+.dot { position: absolute; width: 34%; height: 13%; left: 33%; top: 44%; border-radius: 9px; background: var(--line); animation: press 4s infinite; }
+.ring { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border: 4px solid var(--ring); border-radius: 50%; opacity: 0; animation: ring 4s infinite; }
+.pointer { position: absolute; left: 50%; top: 50%; width: 22px; animation: move 4s infinite ease-in-out; }
+.keys { position: absolute; bottom: 7%; left: 50%; transform: translateX(-50%); background: #14191a; color: #fff; border-radius: 8px; padding: 3px 14px; font-weight: 650; opacity: 0; animation: keys 4s infinite; }
+.clock { position: absolute; bottom: 7%; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 10px; padding: 5px 16px; background: var(--bg); }
+.clock::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #e0382b; }
+@keyframes move { 0%, 100% { transform: translate(-150px, 80px); } 30%, 62% { transform: none; } }
+@keyframes ring { 0%, 34% { opacity: 0; transform: scale(.8); } 36%, 42% { opacity: 1; transform: none; } 54%, 100% { opacity: 0; transform: scale(1.8); } }
+@keyframes press { 0%, 36%, 46%, 100% { transform: none; } 40% { transform: scale(.95); } }
+@keyframes keys { 0%, 58% { opacity: 0; } 62%, 84% { opacity: 1; } 90%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .demo * { animation: none !important; } .ring, .keys { opacity: 1; } }
+.shot { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 18px 50px rgb(0 20 20 / .25); }
+section { padding: 72px 0 0; }
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 40px; }
+.features p { color: var(--soft); margin: 0; }
+ol { padding-left: 1.3em; margin: 0 0 16px; max-width: 66ch; } li { margin-bottom: 10px; }
+kbd { font: inherit; font-weight: 600; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; font-size: .9rem; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; } .two > * { min-width: 0; }
+footer { margin-top: 80px; padding-top: 24px; padding-bottom: 40px; border-top: 1px solid var(--line); color: var(--soft); font-size: .95rem; }
+@media (max-width: 800px) { .hero, .two { grid-template-columns: minmax(0, 1fr); gap: 40px; } .features { grid-template-columns: 1fr; } .hero { padding-top: 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="name"><img src="icon.png" alt="">Loopsmith <a href="https://github.com/vasilistriantafyllou/loopsmith">Source on GitHub</a></header>
+
+  <div class="hero">
+    <div>
+      <h1>Record your screen. Leave with a GIF.</h1>
+      <p class="lead">Mark an area, do the thing, trim the boring parts. Loopsmith is a free Mac app for short, clear loops.</p>
+      <a class="button" href="https://github.com/vasilistriantafyllou/loopsmith/releases/latest/download/Loopsmith.zip">Download for Mac</a>
+      <p class="fine">Version 0.1.0, 1.5 MB. macOS 14 or later, Apple Silicon and Intel.<br><a href="#install">The first launch needs one extra step</a>.</p>
+    </div>
+    <div class="demo" role="img" aria-label="Animation of a recording area. A pointer clicks a button, a yellow ring marks the click, and a shortcut appears.">
+      <div class="region"><div class="dot"></div><div class="ring"></div>
+        <svg class="pointer" viewBox="0 0 22 32"><path d="M1 1v25l6-6 5 11 4-2-5-10h9z" fill="#111" stroke="#fff" stroke-width="1.6"/></svg>
+        <div class="keys">⇧⌘S</div></div>
+      <div class="clock">0:04.2</div>
+    </div>
+  </div>
+
+  <img class="shot" src="screenshot.jpg" width="1120" height="740" alt="The Loopsmith editor with a clip of a growing plant, a row of frames below it, and tools for timing, cropping and text on the right.">
+
+  <section>
+    <h2>What it does</h2>
+    <div class="features">
+      <div><h3>Record any area</h3><p>Drag out a box, click a window or take the whole screen, at 5 to 50 frames a second.</p></div>
+      <div><h3>Show clicks and keys</h3><p>Rings mark each click. Key labels are off until you turn them on, and can show shortcuts only.</p></div>
+      <div><h3>Edit every frame</h3><p>Delete, trim, reverse, yo-yo, change the speed, crop, resize and add text. Everything can be undone.</p></div>
+      <div><h3>See the size first</h3><p>The export window shows the real file size. Set a limit and Loopsmith makes the GIF fit.</p></div>
+      <div><h3>Small files</h3><p>Only the pixels that change are stored, which suits screen recordings well.</p></div>
+      <div><h3>GIF, MP4 or PNG</h3><p>It also opens GIFs and videos you already have, and saves projects to finish later.</p></div>
+    </div>
+  </section>
+
+  <section id="install" class="two">
+    <div>
+      <h2>Install</h2>
+      <ol>
+        <li>Unzip the download and move Loopsmith to Applications.</li>
+        <li>Open it. macOS will block it, because this build isn’t notarized by Apple.</li>
+        <li>If you’re happy to run it, go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</li>
+        <li>Allow screen recording when asked, then reopen the app.</li>
+      </ol>
+      <p>Press <kbd>⇧⌘7</kbd> in any app to start, and again to stop.</p>
+    </div>
+    <div>
+      <h2>Or build it yourself</h2>
+      <p>You need Xcode. There are no other dependencies.</p>
+      <pre><code>git clone https://github.com/vasilistriantafyllou/loopsmith
+cd loopsmith
+Scripts/build-app.sh
+open build/Loopsmith.app</code></pre>
+      <p>Recordings stay on your Mac. The app has no accounts and makes no network connections.</p>
+    </div>
+  </section>
+</main>
+<footer>Made by Vasilis Triantafyllou. This is an early version: <a href="https://github.com/vasilistriantafyllou/loopsmith/issues">report a problem</a>.</footer>
+</body>
+</html>
