@@ -39,4 +39,6 @@ Scripts/package-release.sh  # universal zip in dist/
 
 Early version. Not yet tested in real use: key labels, pausing, right-click rings, full-screen and multi-monitor recording, PNG export from the app, long or full-Retina recordings, and the Intel build.
 
-Made by Vasilis Triantafyllou.
+## License
+
+[MIT](LICENSE). Made by Vasilis Triantafyllou.
