@@ -9,6 +9,8 @@ A native Mac app that records part of your screen, lets you edit it frame by fra
 ## Features
 
 - Record a dragged area, a window or a whole screen, at 5 to 50 fps, with pause
+- Window recording leaves out other apps that cover the window, and follows it when it moves
+- Choose the exact area size and the width to save at, or pick a preset
 - Click highlights, and optional key labels (shortcuts only, or everything)
 - Delete, trim, duplicate, reverse, yo-yo, retime, crop, resize, add text, undo
 - Exact GIF size before export, with an optional size limit
@@ -37,7 +39,7 @@ Scripts/package-release.sh  # universal zip in dist/
 
 ## Status
 
-Early version. Not yet tested in real use: key labels, pausing, right-click rings, full-screen and multi-monitor recording, PNG export from the app, long or full-Retina recordings, and the Intel build.
+Early version. Not yet tested in real use: right-click rings, multi-monitor recording, PNG export from the app, long or full-Retina recordings, and the Intel build.
 
 ## License
 

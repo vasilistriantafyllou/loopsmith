@@ -13,12 +13,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         var showsCursor: Bool
         /// One of our own windows that should appear in the recording.
         var includedWindow: CGWindowID?
+        /// Record only this app's windows, leaving out whatever covers them.
+        var onlyApp: pid_t?
     }
 
     private let store: FrameStore
     private let onFailure: @Sendable (Error) -> Void
     private let queue = DispatchQueue(label: "loopsmith.capture", qos: .userInitiated)
     private var stream: SCStream?
+    private var configuration = SCStreamConfiguration()
 
     // Everything below is only touched on `queue`.
     private var frames: [Frame] = []
@@ -47,9 +50,18 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         // Leave out our own border and controls.
         let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let filter = SCContentFilter(display: display, excludingApplications: own, 
+        var hidden = own
+        if let pid = settings.onlyApp {
+            guard content.applications.contains(where: { $0.processID == pid }) else {
+                throw LoopsmithError.exportFailed("that window has closed")
+            }
+            // Leave out every other app instead of asking for just this one: macOS
+            // puts a "sharing" badge over the window buttons of apps that are asked for.
+            // The whole app stays, so that its menus and sheets show up.
+            hidden = content.applications.filter { $0.processID != pid }
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: hidden,
                                      exceptingWindows: content.windows.filter { $0.windowID == settings.includedWindow })
-        let configuration = SCStreamConfiguration()
         configuration.sourceRect = settings.rect
         configuration.width = Int((settings.rect.width * settings.scale).rounded())
         configuration.height = Int((settings.rect.height * settings.scale).rounded())
@@ -64,6 +76,12 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
         try await stream.startCapture()
+    }
+
+    /// Points the recording at another place of the same size.
+    func move(to rect: CGRect) {
+        configuration.sourceRect = rect
+        stream?.updateConfiguration(configuration) { _ in }
     }
 
     func pause() { queue.async { if self.pausedAt == nil { self.pausedAt = Self.now } } }

@@ -1,6 +1,15 @@
 import LoopsmithCore
 import SwiftUI
 
+enum CaptureMode: String, CaseIterable { case area, window, screen }
+
+struct WindowTarget: Equatable {
+    var id: CGWindowID
+    var pid: pid_t
+    /// Points, from the top left of its screen; may hang over the edge.
+    var frame: CGRect
+}
+
 @MainActor
 final class RecordingController: ObservableObject {
     static let shared = RecordingController()
@@ -11,9 +20,15 @@ final class RecordingController: ObservableObject {
     @Published var region: CGRect? { didSet { regionChanged() } }
     @Published private(set) var elapsed = 0.0
 
+    @AppStorage("captureMode") private(set) var mode = CaptureMode.area
+    private(set) var target: WindowTarget?
+    private var follower: Timer?
+
     @AppStorage("fps") var fps = 15
     @AppStorage("showsCursor") var showsCursor = true
     @AppStorage("retina") var retina = false
+    /// Width of the saved picture in pixels; 0 keeps the captured size.
+    @AppStorage("outputWidth") var outputWidth = 0
     @AppStorage("countdown") var countsDown = true
     @AppStorage("showsClicks") var showsClicks = true
     @AppStorage("keyDisplay") var keyDisplay = KeyDisplay.off
@@ -51,6 +66,7 @@ final class RecordingController: ObservableObject {
         EditorModel.shared.window?.orderOut(nil)
         phase = .selecting
         checkKeyAccess()
+        target = nil
         region = nil
         for screen in NSScreen.screens {
             let panel = OverlayPanel(frame: screen.frame, level: .screenSaver)
@@ -64,6 +80,7 @@ final class RecordingController: ObservableObject {
     func choose(_ newScreen: NSScreen) {
         guard screen != newScreen || bar == nil else { return }
         screen = newScreen
+        if mode == .screen { region = bounds }
         overlays.first { ($0.contentView as? RegionView)?.screen == newScreen }?.makeKey()
         regionChanged()
     }
@@ -84,7 +101,64 @@ final class RecordingController: ObservableObject {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
     }
 
-    func useFullScreen() { region = bounds }
+    /// Saved pixels per captured point. Never above what the display really has.
+    var outputScale: Double {
+        guard let width = region?.width, width > 0 else { return 1 }
+        let sharpest = screen?.backingScaleFactor ?? 1
+        if outputWidth > 0 { return min(max(Double(outputWidth), 16) / width, sharpest) }
+        return retina ? sharpest : 1
+    }
+
+    var outputSize: CGSize {
+        let size = region?.size ?? .zero
+        return CGSize(width: (size.width * outputScale).rounded(), height: (size.height * outputScale).rounded())
+    }
+
+    /// Marks an area of an exact size, around the current one if there is one.
+    func setAreaSize(_ size: CGSize) {
+        let middle = region.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let width = min(max(size.width, 16), bounds.width), height = min(max(size.height, 16), bounds.height)
+        mark(CGRect(x: min(max(middle.x - width / 2, 0), bounds.width - width).rounded(),
+                    y: min(max(middle.y - height / 2, 0), bounds.height - height).rounded(), width: width, height: height))
+    }
+
+    func setMode(_ new: CaptureMode) {
+        mode = new
+        target = nil
+        region = new == .screen ? bounds : nil
+    }
+
+    func pick(_ window: WindowTarget) {
+        mode = .window
+        target = window
+        region = window.frame.intersection(bounds).integral
+    }
+
+    /// Dragging always means an area, whichever button is lit.
+    func mark(_ rect: CGRect) {
+        if mode != .area { mode = .area }
+        target = nil
+        region = rect
+    }
+
+    private func follow(_ window: WindowTarget, on display: CGDirectDisplayID) {
+        let start = window.frame.origin
+        guard let area = region else { return }
+        follower = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let me = RecordingController.shared
+                guard me.isCapturing, let now = WindowTarget.find(window.id, on: display) else { return }
+                var moved = area.offsetBy(dx: now.frame.minX - start.x, dy: now.frame.minY - start.y).integral
+                moved.size = area.size
+                moved.origin.x = min(max(moved.minX, 0), me.bounds.width - moved.width)
+                moved.origin.y = min(max(moved.minY, 0), me.bounds.height - moved.height)
+                guard moved != me.region, let screen = me.screen else { return }
+                me.region = moved
+                me.recorder?.move(to: moved)
+                me.effects?.panel.setFrameOrigin(CGPoint(x: screen.frame.minX + moved.minX, y: screen.frame.maxY - moved.maxY))
+            }
+        }
+    }
 
     private func regionChanged() {
         for overlay in overlays { overlay.contentView?.needsDisplay = true }
@@ -140,9 +214,11 @@ final class RecordingController: ObservableObject {
                 Task { @MainActor in RecordingController.shared.captureFailed(error) }
             }
             self.recorder = recorder
-            try await recorder.start(.init(displayID: id, rect: region, scale: retina ? screen.backingScaleFactor : 1,
+            try await recorder.start(.init(displayID: id, rect: region, scale: outputScale,
                                            fps: fps, showsCursor: showsCursor,
-                                           includedWindow: effects.map { CGWindowID($0.panel.windowNumber) }))
+                                           includedWindow: effects.map { CGWindowID($0.panel.windowNumber) },
+                                           onlyApp: target?.pid))
+            if let target { follow(target, on: id) }
             elapsed = 0
             lastTick = Date()
             ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
@@ -198,6 +274,8 @@ final class RecordingController: ObservableObject {
 
     private func tearDown() {
         ticker?.invalidate(); ticker = nil
+        follower?.invalidate(); follower = nil
+        target = nil
         overlays.forEach { $0.close() }; overlays = []
         bar?.close(); bar = nil
         effects?.close(); effects = nil
@@ -239,4 +317,28 @@ final class OverlayPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
     }
     override var canBecomeKey: Bool { true }
+}
+
+extension WindowTarget {
+    init?(_ info: [String: Any], origin: CGPoint) {
+        guard let id = info[kCGWindowNumber as String] as? CGWindowID, let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+              let raw = info[kCGWindowBounds as String] as? NSDictionary, let rect = CGRect(dictionaryRepresentation: raw) else { return nil }
+        self.init(id: id, pid: pid, frame: rect.offsetBy(dx: -origin.x, dy: -origin.y))
+    }
+
+    static func find(_ id: CGWindowID, on display: CGDirectDisplayID) -> WindowTarget? {
+        let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]]
+        return list?.first.flatMap { WindowTarget($0, origin: CGDisplayBounds(display).origin) }
+    }
+
+    /// Frontmost ordinary window of another app.
+    static func at(_ point: CGPoint, on display: CGDirectDisplayID) -> WindowTarget? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        for info in list ?? [] where info[kCGWindowLayer as String] as? Int == 0 && info[kCGWindowAlpha as String] as? Double ?? 1 > 0 {
+            guard let window = WindowTarget(info, origin: CGDisplayBounds(display).origin),
+                  window.pid != ProcessInfo.processInfo.processIdentifier else { continue }
+            if window.frame.contains(point), window.frame.width >= 40, window.frame.height >= 40 { return window }
+        }
+        return nil
+    }
 }

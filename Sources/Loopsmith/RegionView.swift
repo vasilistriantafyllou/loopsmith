@@ -31,23 +31,23 @@ final class RegionView: NSView {
             // Not fully clear, or clicks would fall through to what's underneath.
             NSColor.black.withAlphaComponent(0.01).setFill()
             region?.fill(using: .copy)
-            if region == nil, let hovered {
+            if region == nil, controller.mode == .window, let hovered {
                 accent.withAlphaComponent(0.22).setFill()
                 hovered.fill(using: .copy)
             }
         }
         guard let region else {
             if selecting, controller.screen == screen {
-                label("Drag to mark an area, or click a window", at: CGPoint(x: bounds.midX, y: bounds.midY - 40), size: 20)
+                label(controller.mode == .window ? "Click the window to record" : "Drag to mark an area", at: CGPoint(x: bounds.midX, y: bounds.midY - 40), size: 20)
             }
             return
         }
-        let border = NSBezierPath(rect: region.insetBy(dx: -1.5, dy: -1.5))
+        let border = NSBezierPath(rect: region.insetBy(dx: -1.5, dy: -1.5).intersection(bounds.insetBy(dx: 1.5, dy: 1.5)))
         border.lineWidth = 3
         (controller.phase == .paused ? NSColor.systemGray : accent).setStroke()
         border.stroke()
 
-        if selecting {
+        if selecting, controller.mode == .area {
             for x in [region.minX, region.midX, region.maxX] {
                 for y in [region.minY, region.midY, region.maxY] where x != region.midX || y != region.midY {
                     let dot = NSBezierPath(ovalIn: CGRect(x: x - 5, y: y - 5, width: 10, height: 10))
@@ -75,12 +75,14 @@ final class RegionView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         guard controller.phase == .selecting else { return }
-        controller.choose(screen)
+        // Once an area is marked, wandering onto another display mustn't move it there.
+        if controller.region == nil || controller.mode == .screen { controller.choose(screen) }
         let p = convert(event.locationInWindow, from: nil)
-        if region == nil {
-            hovered = window(at: p)
+        if region == nil, controller.mode == .window {
+            hovered = window(at: p)?.frame.intersection(bounds)
             needsDisplay = true
         }
+        guard controller.mode == .area else { return NSCursor.pointingHand.set() }
         switch RectDrag.mode(at: p, rect: region, tolerance: 9) {
         case .create: NSCursor.crosshair.set()
         case .move: NSCursor.openHand.set()
@@ -90,24 +92,22 @@ final class RegionView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard controller.phase == .selecting else { return }
-        if controller.screen != screen { controller.region = nil }
+        if controller.screen != screen, controller.mode != .screen { controller.region = nil }
         controller.choose(screen)
-        drag = RectDrag(at: convert(event.locationInWindow, from: nil), rect: region, tolerance: 9)
+        drag = RectDrag(at: convert(event.locationInWindow, from: nil), rect: controller.mode == .area ? region : nil, tolerance: 9)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let drag else { return }
         let r = drag.rect(to: convert(event.locationInWindow, from: nil), in: bounds).integral
-        if drag.mode != .create || (r.width > 4 && r.height > 4) { controller.region = r }
+        if drag.mode != .create || (r.width > 4 && r.height > 4) { controller.mark(r) }
     }
 
     override func mouseUp(with event: NSEvent) {
         defer { drag = nil }
         guard let drag else { return }
-        // A plain click picks the window under the pointer.
-        if drag.mode == .create, event.clickCount > 0,
-           controller.region == nil, let found = window(at: convert(event.locationInWindow, from: nil)) {
-            controller.region = found
+        if drag.mode == .create, controller.mode == .window, let found = window(at: convert(event.locationInWindow, from: nil)) {
+            controller.pick(found)
         }
     }
 
@@ -116,7 +116,7 @@ final class RegionView: NSView {
         case 53: controller.cancel()
         case 36, 76: controller.record()
         case 123...126:
-            guard var r = controller.region else { return }
+            guard controller.mode == .area, var r = controller.region else { return }
             let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
             r.origin.x += event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
             r.origin.y += event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
@@ -125,21 +125,8 @@ final class RegionView: NSView {
         }
     }
 
-    /// Frontmost ordinary window of another app, clipped to this screen.
-    private func window(at point: CGPoint) -> CGRect? {
-        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return nil }
-        let origin = CGDisplayBounds(id).origin
-        for info in list {
-            guard info[kCGWindowLayer as String] as? Int == 0,
-                  info[kCGWindowOwnerPID as String] as? Int32 != ProcessInfo.processInfo.processIdentifier,
-                  info[kCGWindowAlpha as String] as? Double ?? 1 > 0,
-                  let raw = info[kCGWindowBounds as String] as? NSDictionary, let rect = CGRect(dictionaryRepresentation: raw)
-            else { continue }
-            let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-            if local.contains(point), local.width >= 40, local.height >= 40 { return local.intersection(bounds).integral }
-        }
-        return nil
+    private func window(at point: CGPoint) -> WindowTarget? {
+        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
+        return WindowTarget.at(point, on: id)
     }
 }

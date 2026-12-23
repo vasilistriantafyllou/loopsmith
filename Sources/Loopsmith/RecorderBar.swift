@@ -24,10 +24,20 @@ struct RecorderBar: View {
     @ViewBuilder private var setup: some View {
         Button { controller.cancel() } label: { Image(systemName: "xmark") }.help("Cancel (Esc)")
         Divider().frame(height: 20)
-        side(\.width, limit: controller.bounds.width)
+        Picker("", selection: Binding(get: { controller.mode }, set: { controller.setMode($0) })) {
+            Label("Area", systemImage: "rectangle.dashed").tag(CaptureMode.area)
+            Label("Window", systemImage: "macwindow").tag(CaptureMode.window)
+            Label("Screen", systemImage: "display").tag(CaptureMode.screen)
+        }.pickerStyle(.segmented).labelsHidden().labelStyle(.titleAndIcon).fixedSize()
+        side(\.width).help("Width to capture")
         Text("×").foregroundStyle(.secondary)
-        side(\.height, limit: controller.bounds.height)
-        Button { controller.useFullScreen() } label: { Image(systemName: "macwindow") }.help("Use the whole screen")
+        side(\.height).help("Height to capture")
+        Image(systemName: "arrow.right").foregroundStyle(.secondary)
+        number(Binding(get: { Int(controller.outputSize.width) },
+                       set: { if $0 != Int(controller.outputSize.width) { controller.outputWidth = max(0, $0) } }))
+            .disabled(controller.region == nil).help("Width to save, in pixels")
+        Text("× \(String(Int(controller.outputSize.height)))").monospacedDigit().foregroundStyle(.secondary)
+        sizes
         Divider().frame(height: 20)
         Picker("", selection: $controller.fps) {
             ForEach([5, 10, 15, 20, 25, 30, 50], id: \.self) { Text("\($0) fps") }
@@ -42,7 +52,6 @@ struct RecorderBar: View {
             }
             Divider()
             Toggle("Countdown", isOn: $controller.countsDown)
-            Toggle("Full Retina resolution (larger files)", isOn: $controller.retina)
         } label: { Image(systemName: "slider.horizontal.3") }.frame(width: 48)
         if controller.keysBlocked {
             Button { controller.openKeySettings() } label: { Label("Allow Keys…", systemImage: "keyboard.badge.exclamationmark") }
@@ -65,18 +74,36 @@ struct RecorderBar: View {
         Button { controller.cancel() } label: { Image(systemName: "trash") }.help("Discard")
     }
 
-    private func side(_ path: WritableKeyPath<CGSize, CGFloat>, limit: CGFloat) -> some View {
-        TextField("", value: Binding(
+    private func side(_ path: WritableKeyPath<CGSize, CGFloat>) -> some View {
+        number(Binding(
             get: { Int(controller.region?.size[keyPath: path] ?? 0) },
             set: { value in
-                let b = controller.bounds
-                var r = controller.region ?? CGRect(x: b.midX - 200, y: b.midY - 150, width: 400, height: 300)
-                r.size[keyPath: path] = min(max(CGFloat(value), 16), limit)
-                r.origin.x = min(r.minX, b.width - r.width)
-                r.origin.y = min(r.minY, b.height - r.height)
-                controller.region = r
-            }), format: .number.grouping(.never))
-            .textFieldStyle(.roundedBorder).multilineTextAlignment(.center).frame(width: 58)
+                var size = controller.region?.size ?? CGSize(width: 640, height: 360)
+                guard Int(size[keyPath: path]) != value, value > 0 else { return }
+                size[keyPath: path] = CGFloat(value)
+                controller.setAreaSize(size)
+            }))
+            .disabled(controller.mode != .area)
+    }
+
+    private func number(_ value: Binding<Int>) -> some View {
+        TextField("", value: value, format: .number.grouping(.never))
+            .textFieldStyle(.roundedBorder).multilineTextAlignment(.center).frame(width: 54)
+    }
+
+    private var sizes: some View {
+        Menu {
+            Section("Area to capture") {
+                ForEach([[1920, 1080], [1280, 720], [854, 480], [640, 360], [800, 600], [1080, 1080], [600, 600], [450, 800]], id: \.self) { s in
+                    Button("\(String(s[0])) × \(String(s[1]))") { controller.setAreaSize(CGSize(width: s[0], height: s[1])) }
+                }
+            }
+            Section("Save as") {
+                Button("Same size") { controller.outputWidth = 0; controller.retina = false }
+                Button("Full Retina resolution (larger files)") { controller.outputWidth = 0; controller.retina = true }
+                ForEach([1920, 1280, 960, 640, 480], id: \.self) { w in Button("\(String(w)) wide") { controller.outputWidth = w } }
+            }
+        } label: { Image(systemName: "aspectratio") }.frame(width: 48).help("Common sizes")
     }
 }
 

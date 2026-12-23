@@ -116,9 +116,14 @@ final class EditorModel: ObservableObject {
     func cleanUp() { job?.cancel(); store?.removeAll() }
 
     func showWindow() {
-        NSApp.activate()
+        // The polite activate() is refused when another app is in front, which it
+        // is after pressing Stop on the floating bar.
+        NSApp.activate(ignoringOtherApps: true)
         // SwiftUI may have thrown the window away while it was hidden.
-        if let window { window.makeKeyAndOrderFront(nil) } else { reopenWindow?() }
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+        } else { reopenWindow?() }
     }
 
     // MARK: Undo
